@@ -15,7 +15,15 @@ import type { ClothingRequest } from "@/data/requests";
 import type { User } from "@/data/users";
 import type { SwapWant, Wish } from "@/data/wishes";
 import {
+  canChangeStatus,
+  canEditListing,
+} from "@/features/listings/listing-rules";
+import {
+  deleteListingRow,
   fetchListings,
+  insertListing,
+  setListingStatus,
+  updateListingRow,
 } from "@/features/listings/listings-api";
 import {
   fetchAreas,
@@ -26,12 +34,14 @@ import { fetchProfiles } from "@/features/profile/profile-api";
 import {
   fetchRequests,
 } from "@/features/requests/requests-api";
+import type { ListingDraft } from "@/features/scan/draft-rules";
 import {
   fetchSwapWants,
   fetchWishes,
 } from "@/features/wishlist/wishes-api";
 import { getErrorMessage, isConnectionError } from "@/lib/errors";
 import { playError, playSuccess } from "@/lib/feedback";
+import { uploadPhoto, type PhotoChoice } from "@/lib/photos";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "./auth-context";
 
@@ -58,6 +68,13 @@ type ActionResult = Promise<string | null>;
 type AppContextValue = {
   state: AppState;
   refresh: (quiet?: boolean) => Promise<AppData | null>;
+  addListing: (input: NewListing) => ActionResult;
+  updateListing: (listingId: string, input: NewListing) => ActionResult;
+  deleteListing: (listingId: string) => ActionResult;
+  updateListingStatus: (listingId: string, status: ListingStatus) => ActionResult;
+  //a scanned listing waiting for the create listing form
+  pendingDraft: ListingDraft | null;
+  setPendingDraft: (draft: ListingDraft | null) => void;
 };
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -96,6 +113,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<AppData>(emptyData);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const [pendingDraft, setPendingDraft] = useState<ListingDraft | null>(null);
 
   //one handover changes several rows at once; these refs turn the burst of realtime events into one reload
   const reloading = useRef<Promise<AppData | null> | null>(null);
@@ -143,6 +161,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!currentUserId) {
       setData(emptyData);
+      setPendingDraft(null);
       return;
     }
 
@@ -187,11 +206,66 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return state.listings.find((item) => item.id === listingId);
   }
 
+  async function addListing(input: NewListing) {
+    return runAction(async () => {
+      const photoUrl = await uploadPhoto(currentUserId, input.photo, "listing");
+      await insertListing(input, photoUrl);
+    });
+  }
+
+  async function updateListing(listingId: string, input: NewListing) {
+    const listing = findListing(listingId);
+
+    if (!listing || !canEditListing(listing, currentUserId, state.requests, input)) {
+      return "This listing can no longer be edited.";
+    }
+
+    return runAction(async () => {
+      const photoUrl = await uploadPhoto(currentUserId, input.photo, "listing");
+      await updateListingRow(listingId, input, photoUrl);
+    });
+  }
+
+  async function deleteListing(listingId: string) {
+    const listing = findListing(listingId);
+
+    if (!listing || listing.ownerId !== currentUserId) {
+      return "You can only delete your own listings.";
+    }
+
+    if (listing.status === "reserved") {
+      return "A reserved listing cannot be deleted. Cancel its request or make it available first.";
+    }
+
+    //requests for the listing are deleted with it by the database
+    return runAction(() => deleteListingRow(listingId));
+  }
+
+  async function updateListingStatus(listingId: string, status: ListingStatus) {
+    const listing = findListing(listingId);
+
+    if (
+      !listing ||
+      listing.ownerId !== currentUserId ||
+      !canChangeStatus(listing.status, status)
+    ) {
+      return "This status change is not allowed.";
+    }
+
+    return runAction(() => setListingStatus(listingId, status));
+  }
+
   return (
     <AppContext.Provider
       value={{
         state,
         refresh,
+        addListing,
+        updateListing,
+        deleteListing,
+        updateListingStatus,
+        pendingDraft,
+        setPendingDraft,
       }}
     >
       {children}

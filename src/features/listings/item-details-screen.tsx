@@ -7,6 +7,7 @@ import { StatusPill } from "@/components/ui/status-pill";
 import { TypeBadge } from "@/components/ui/type-badge";
 import { useApp } from "@/state/app-context";
 import { placeListing } from "../map/area-rules";
+import { StyleVideos } from "./style-videos";
 
 export default function ItemDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -69,6 +70,8 @@ export default function ItemDetailsScreen() {
           </Text>
           {owner?.bio ? <Text>{owner.bio}</Text> : null}
         </View>
+
+        <StyleVideos listing={listing} />
 
         {ownListing ? (
           <View className="gap-3">
