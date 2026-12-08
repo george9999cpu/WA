@@ -10,12 +10,15 @@ import { TypeBadge } from "@/components/ui/type-badge";
 import { getTypeLabel, type Listing } from "@/data/listings";
 import { useApp } from "@/state/app-context";
 import { placeListing } from "../map/area-rules";
+import { SwapMatchCard } from "../matching/swap-match-card";
+import { useSwapMatches } from "../matching/use-swap-matches";
 import { findOpenRequest } from "../requests/request-rules";
 import { StyleVideos } from "./style-videos";
 
 export default function ItemDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { state } = useApp();
+  const { matches } = useSwapMatches();
   const listing = state.listings.find((item) => item.id === id);
 
   if (!listing) {
@@ -32,6 +35,7 @@ export default function ItemDetailsScreen() {
   const owner = state.users.find((user) => user.id === listing.ownerId);
   const ownListing = listing.ownerId === state.currentUserId;
   const place = placeListing(listing, owner, state.areas);
+  const match = matches.find((item) => item.theirs.id === listing.id);
 
   return (
     <ScrollView
@@ -75,6 +79,8 @@ export default function ItemDetailsScreen() {
           {owner?.bio ? <Text>{owner.bio}</Text> : null}
         </View>
 
+        {match ? <SwapMatchCard match={match} /> : null}
+
         <StyleVideos listing={listing} />
 
         {ownListing ? (
@@ -91,7 +97,7 @@ export default function ItemDetailsScreen() {
               </Text>
             )}
           </View>
-        ) : (
+        ) : match ? null : (
           <RequestForm key={`${state.currentUserId}-${listing.id}`} listing={listing} />
         )}
       </View>
