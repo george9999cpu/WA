@@ -1,15 +1,15 @@
-# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+#see https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
 
-# dependencies
+#dependencies
 node_modules/
 
-# Expo
+#expo
 .expo/
 dist/
 web-build/
 expo-env.d.ts
 
-# Native
+#native
 .kotlin/
 *.orig.*
 *.jks
@@ -18,26 +18,34 @@ expo-env.d.ts
 *.key
 *.mobileprovision
 
-# Metro
+#metro
 .metro-health-check*
 
-# debug
+#debug
 npm-debug.*
 yarn-debug.*
 yarn-error.*
 
-# macOS
+#macos
 .DS_Store
 *.pem
 
-# local env files
+#local env files
+.env
 .env*.local
 
-# typescript
+#typescript
 *.tsbuildinfo
 
 example
 
-# generated native folders
+#generated native folders
 /ios
 /android
+
+#test screenshots and maestro output
+.maestro/screenshots/
+
+#phase 1 submission files and supabase cli cache
+submission/
+supabase/.temp/

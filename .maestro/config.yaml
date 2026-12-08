@@ -1,0 +1,12 @@
+flows:
+  - "*.yaml"
+executionOrder:
+  continueOnFailure: false
+  flowsOrder:
+    - 01-sign-in-wrong-password
+    - 02-sign-in
+    - 03-create-listing
+    - 04-send-request
+    - 05-accept-request
+    - 06-edit-profile
+    - 07-sign-out

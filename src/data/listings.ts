@@ -1,4 +1,4 @@
-import type { ImageSourcePropType } from "react-native";
+import type { PhotoChoice } from "../lib/photos";
 
 export type ListingType = "Sale" | "Exchange" | "Donation";
 export type ListingStatus = "available" | "reserved" | "completed";
@@ -11,7 +11,9 @@ export type NewListing = {
   condition: string;
   type: ListingType;
   price?: number;
-  photo: ImageSourcePropType;
+  photo: PhotoChoice;
+  areaId?: string;
+  colour?: string;
 };
 
 export type Listing = {
@@ -24,8 +26,14 @@ export type Listing = {
   condition: string;
   type: ListingType;
   price?: number;
-  photo: ImageSourcePropType;
+  photoUrl: string;
   status: ListingStatus;
+  createdAt: string;
+  //approximate public area, empty for listings made before areas existed
+  areaId?: string;
+  colour?: string;
+  //when the title, size, photo or other details last changed
+  detailsUpdatedAt?: string;
 };
 
 export const sizeOptions = ["XS", "S", "M", "L", "XL", "XXL"];
@@ -38,34 +46,28 @@ export const categoryOptions = [
 ];
 export const conditionOptions = ["New", "Like new", "Good", "Fair"];
 export const typeOptions: ListingType[] = ["Sale", "Exchange", "Donation"];
-
-export type SamplePhoto = {
-  label: string;
-  source: ImageSourcePropType;
-};
-
-export const samplePhotos: SamplePhoto[] = [
-  {
-    label: "Linen shirt",
-    source: require("../../assets/images/listings/linen-shirt.jpg"),
-  },
-  {
-    label: "Denim jacket",
-    source: require("../../assets/images/listings/denim-jacket.jpg"),
-  },
-  {
-    label: "Cotton top",
-    source: require("../../assets/images/listings/cotton-top.jpg"),
-  },
-  {
-    label: "Summer dress",
-    source: require("../../assets/images/listings/summer-dress.jpg"),
-  },
-  {
-    label: "Winter coat",
-    source: require("../../assets/images/listings/winter-coat.jpg"),
-  },
+export const colourOptions = [
+  "Black",
+  "White",
+  "Grey",
+  "Navy",
+  "Blue",
+  "Green",
+  "Red",
+  "Pink",
+  "Purple",
+  "Yellow",
+  "Orange",
+  "Brown",
+  "Beige",
 ];
+
+//the words people see for each listing type
+export function getTypeLabel(type: ListingType) {
+  if (type === "Sale") return "For sale";
+  if (type === "Exchange") return "Swap";
+  return "Free";
+}
 
 export function getCompletionLabel(type: ListingType) {
   if (type === "Sale") return "sold";
@@ -78,44 +80,3 @@ export function getStatusLabel(listing: Listing) {
     ? getCompletionLabel(listing.type)
     : listing.status;
 }
-
-export const sampleListings: Listing[] = [
-  {
-    id: "1",
-    ownerId: "mariam",
-    title: "Linen shirt",
-    description: "A comfortable shirt, lightly worn and freshly washed.",
-    size: "M",
-    category: "Tops",
-    condition: "Good",
-    type: "Sale",
-    price: 250,
-    photo: samplePhotos[0].source,
-    status: "available",
-  },
-  {
-    id: "2",
-    ownerId: "omar",
-    title: "Denim jacket",
-    description:
-      "A classic denim jacket. Looking to exchange for an overshirt.",
-    size: "L",
-    category: "Outerwear",
-    condition: "Good",
-    type: "Exchange",
-    photo: samplePhotos[1].source,
-    status: "available",
-  },
-  {
-    id: "3",
-    ownerId: "mariam",
-    title: "Cotton top",
-    description: "A soft cotton top, ready for a new home.",
-    size: "S",
-    category: "Tops",
-    condition: "Like new",
-    type: "Donation",
-    photo: samplePhotos[2].source,
-    status: "available",
-  },
-];

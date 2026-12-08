@@ -1,0 +1,11 @@
+appId: host.exp.exponent
+name: sign in and stay signed in after a restart
+---
+- runFlow: subflows/open-app.yaml
+- runFlow: subflows/sign-out-if-needed.yaml
+- runFlow: subflows/sign-in.yaml
+- takeScreenshot: .maestro/screenshots/02-browse
+#the session is saved on the phone, so a restart skips the sign in screen
+- runFlow: subflows/open-app.yaml
+- assertVisible: "Find clothes to buy, exchange or receive as a donation."
+- assertNotVisible: "Sign in to buy, exchange and donate clothes."
