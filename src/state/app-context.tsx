@@ -13,7 +13,7 @@ import type { Listing, ListingStatus, NewListing } from "@/data/listings";
 import type { Meetup } from "@/data/meetups";
 import type { ClothingRequest } from "@/data/requests";
 import type { User } from "@/data/users";
-import type { SwapWant, Wish } from "@/data/wishes";
+import type { NewWish, SwapWant, Wish } from "@/data/wishes";
 import {
   canChangeStatus,
   canEditListing,
@@ -38,7 +38,7 @@ import {
   type HandoverResult,
 } from "@/features/pickup/pickup-api";
 import { validateMeetupTime } from "@/features/pickup/pickup-rules";
-import { fetchProfiles } from "@/features/profile/profile-api";
+import { fetchProfiles, updateProfileRow } from "@/features/profile/profile-api";
 import {
   canAcceptRequest,
   checkCanSendRequest,
@@ -53,8 +53,11 @@ import {
 } from "@/features/requests/requests-api";
 import type { ListingDraft } from "@/features/scan/draft-rules";
 import {
+  deleteWishRow,
   fetchSwapWants,
   fetchWishes,
+  insertWish,
+  updateWishRow,
 } from "@/features/wishlist/wishes-api";
 import { getErrorMessage, isConnectionError } from "@/lib/errors";
 import { playError, playSuccess } from "@/lib/feedback";
@@ -79,17 +82,23 @@ type AppState = AppData & {
   loadError: string;
 };
 
+type ProfileInput = Pick<User, "name" | "location" | "bio"> & {
+  photo: PhotoChoice | null;
+};
+
 //every action returns an error message, or null when it worked
 type ActionResult = Promise<string | null>;
 
 type AppContextValue = {
   state: AppState;
   refresh: (quiet?: boolean) => Promise<AppData | null>;
+  updateProfile: (input: ProfileInput) => ActionResult;
   addListing: (input: NewListing) => ActionResult;
   updateListing: (listingId: string, input: NewListing) => ActionResult;
   deleteListing: (listingId: string) => ActionResult;
   updateListingStatus: (listingId: string, status: ListingStatus) => ActionResult;
   sendRequest: (listingId: string, offerDescription: string, offeredListingId?: string) => ActionResult;
+  proposeSwap: (myListingId: string, theirListingId: string) => ActionResult;
   acceptRequest: (requestId: string) => ActionResult;
   rejectRequest: (requestId: string) => ActionResult;
   withdrawRequest: (requestId: string) => ActionResult;
@@ -99,6 +108,9 @@ type AppContextValue = {
   cancelMeetup: (meetupId: string) => ActionResult;
   createHandoverCode: (requestId: string) => Promise<{ code?: HandoverCode; error?: string }>;
   completeHandover: (requestId: string, code: string) => Promise<{ result?: HandoverResult; error?: string }>;
+  addWish: (wish: NewWish) => ActionResult;
+  updateWish: (wishId: string, wish: NewWish) => ActionResult;
+  deleteWish: (wishId: string) => ActionResult;
   //a scanned listing waiting for the create listing form
   pendingDraft: ListingDraft | null;
   setPendingDraft: (draft: ListingDraft | null) => void;
@@ -237,6 +249,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return state.requests.find((item) => item.id === requestId);
   }
 
+  async function updateProfile(input: ProfileInput) {
+    if (!input.name.trim() || !input.location.trim()) {
+      return "Name and location are required.";
+    }
+
+    const user = state.users.find((item) => item.id === currentUserId);
+
+    return runAction(async () => {
+      const avatarUrl = input.photo
+        ? await uploadPhoto(currentUserId, input.photo, "avatar")
+        : (user?.avatarUrl ?? null);
+
+      await updateProfileRow(currentUserId, { ...input, avatarUrl });
+    });
+  }
+
   async function addListing(input: NewListing) {
     return runAction(async () => {
       const photoUrl = await uploadPhoto(currentUserId, input.photo, "listing");
@@ -304,6 +332,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     //the database checks availability again when the row is inserted
     return runAction(() => insertRequest(listingId, listing.type, offerDescription, offeredListingId));
+  }
+
+  //a swap request is a normal exchange request that names one of my own listings
+  async function proposeSwap(myListingId: string, theirListingId: string) {
+    const mine = findListing(myListingId);
+    if (!mine) return "Your listing no longer exists.";
+
+    return sendRequest(theirListingId, `Swap for my ${mine.title}`, myListingId);
   }
 
   async function acceptRequest(requestId: string) {
@@ -407,16 +443,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  async function addWish(wish: NewWish) {
+    return runAction(() => insertWish(wish));
+  }
+
+  async function updateWish(wishId: string, wish: NewWish) {
+    return runAction(() => updateWishRow(wishId, wish));
+  }
+
+  async function deleteWish(wishId: string) {
+    return runAction(() => deleteWishRow(wishId));
+  }
+
   return (
     <AppContext.Provider
       value={{
         state,
         refresh,
+        updateProfile,
         addListing,
         updateListing,
         deleteListing,
         updateListingStatus,
         sendRequest,
+        proposeSwap,
         acceptRequest,
         rejectRequest,
         withdrawRequest,
@@ -426,6 +476,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         cancelMeetup,
         createHandoverCode,
         completeHandover,
+        addWish,
+        updateWish,
+        deleteWish,
         pendingDraft,
         setPendingDraft,
       }}
