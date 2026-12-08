@@ -1,0 +1,21 @@
+appId: host.exp.exponent
+name: the owner accepts the request and the listing is reserved
+---
+- runFlow: subflows/open-app.yaml
+- runFlow: subflows/sign-out-if-needed.yaml
+- runFlow: subflows/sign-in.yaml
+- tapOn: "Requests"
+- tapOn: "Requests: Incoming requests"
+- tapOn:
+    text: "View request for ${TITLE}"
+    index: 0
+- scrollUntilVisible:
+    element:
+      id: "accept-request"
+- tapOn:
+    id: "accept-request"
+- extendedWaitUntil:
+    visible: "This request has already been accepted."
+    timeout: 15000
+- assertVisible: ".*reserved.*"
+- takeScreenshot: .maestro/screenshots/05-accepted

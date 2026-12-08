@@ -26,13 +26,30 @@ import {
   updateListingRow,
 } from "@/features/listings/listings-api";
 import {
+  cancelMeetupRow,
+  completeHandoverRow,
+  confirmMeetupRow,
+  createHandoverCodeRow,
   fetchAreas,
   fetchMeetingPoints,
   fetchMeetups,
+  proposeMeetupRow,
+  type HandoverCode,
+  type HandoverResult,
 } from "@/features/pickup/pickup-api";
+import { validateMeetupTime } from "@/features/pickup/pickup-rules";
 import { fetchProfiles } from "@/features/profile/profile-api";
 import {
+  canAcceptRequest,
+  checkCanSendRequest,
+} from "@/features/requests/request-rules";
+import {
+  acceptRequestRow,
+  cancelRequestRow,
   fetchRequests,
+  insertRequest,
+  rejectRequestRow,
+  withdrawRequestRow,
 } from "@/features/requests/requests-api";
 import type { ListingDraft } from "@/features/scan/draft-rules";
 import {
@@ -72,6 +89,16 @@ type AppContextValue = {
   updateListing: (listingId: string, input: NewListing) => ActionResult;
   deleteListing: (listingId: string) => ActionResult;
   updateListingStatus: (listingId: string, status: ListingStatus) => ActionResult;
+  sendRequest: (listingId: string, offerDescription: string, offeredListingId?: string) => ActionResult;
+  acceptRequest: (requestId: string) => ActionResult;
+  rejectRequest: (requestId: string) => ActionResult;
+  withdrawRequest: (requestId: string) => ActionResult;
+  cancelRequest: (requestId: string, reason: string) => ActionResult;
+  proposeMeetup: (requestId: string, meetingPointId: string, meetAt: Date, note: string) => ActionResult;
+  confirmMeetup: (meetupId: string) => ActionResult;
+  cancelMeetup: (meetupId: string) => ActionResult;
+  createHandoverCode: (requestId: string) => Promise<{ code?: HandoverCode; error?: string }>;
+  completeHandover: (requestId: string, code: string) => Promise<{ result?: HandoverResult; error?: string }>;
   //a scanned listing waiting for the create listing form
   pendingDraft: ListingDraft | null;
   setPendingDraft: (draft: ListingDraft | null) => void;
@@ -206,6 +233,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return state.listings.find((item) => item.id === listingId);
   }
 
+  function findRequest(requestId: string) {
+    return state.requests.find((item) => item.id === requestId);
+  }
+
   async function addListing(input: NewListing) {
     return runAction(async () => {
       const photoUrl = await uploadPhoto(currentUserId, input.photo, "listing");
@@ -255,6 +286,127 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return runAction(() => setListingStatus(listingId, status));
   }
 
+  async function sendRequest(listingId: string, offerDescription: string, offeredListingId?: string) {
+    const listing = findListing(listingId);
+    if (!listing) return "This item no longer exists.";
+
+    const offered = offeredListingId ? findListing(offeredListingId) : undefined;
+    if (offeredListingId && !offered) return "The listing you offered no longer exists.";
+
+    const problem = checkCanSendRequest(
+      listing,
+      currentUserId,
+      state.requests,
+      offerDescription,
+      offered,
+    );
+    if (problem) return problem;
+
+    //the database checks availability again when the row is inserted
+    return runAction(() => insertRequest(listingId, listing.type, offerDescription, offeredListingId));
+  }
+
+  async function acceptRequest(requestId: string) {
+    const request = findRequest(requestId);
+    const listing = findListing(request?.listingId);
+    const offered = findListing(request?.offeredListingId);
+
+    if (!request || !listing || !canAcceptRequest(request, listing, currentUserId, offered)) {
+      return "This request can no longer be accepted.";
+    }
+
+    //the database reserves every garment in the request in one transaction
+    return runAction(() => acceptRequestRow(requestId));
+  }
+
+  async function rejectRequest(requestId: string) {
+    const request = findRequest(requestId);
+    const listing = findListing(request?.listingId);
+
+    if (!request || !listing || listing.ownerId !== currentUserId || request.status !== "pending") {
+      return "This request can no longer be rejected.";
+    }
+
+    return runAction(() => rejectRequestRow(requestId));
+  }
+
+  async function withdrawRequest(requestId: string) {
+    const request = findRequest(requestId);
+
+    if (!request || request.requesterId !== currentUserId || request.status !== "pending") {
+      return "This request can no longer be withdrawn.";
+    }
+
+    return runAction(() => withdrawRequestRow(requestId));
+  }
+
+  async function cancelRequest(requestId: string, reason: string) {
+    const request = findRequest(requestId);
+
+    if (!request || request.status !== "accepted") {
+      return "Only an accepted request can be cancelled.";
+    }
+
+    return runAction(() => cancelRequestRow(requestId, reason));
+  }
+
+  async function proposeMeetup(requestId: string, meetingPointId: string, meetAt: Date, note: string) {
+    if (!meetingPointId) return "Choose a meeting point.";
+
+    const problem = validateMeetupTime(meetAt, new Date());
+    if (problem) return problem;
+
+    return runAction(() => proposeMeetupRow(requestId, meetingPointId, meetAt, note));
+  }
+
+  async function confirmMeetup(meetupId: string) {
+    return runAction(() => confirmMeetupRow(meetupId));
+  }
+
+  async function cancelMeetup(meetupId: string) {
+    return runAction(() => cancelMeetupRow(meetupId));
+  }
+
+  async function createHandoverCode(requestId: string) {
+    try {
+      const code = await createHandoverCodeRow(requestId);
+      return { code };
+    } catch (error) {
+      playError();
+      return { error: getErrorMessage(error) };
+    }
+  }
+
+  //if the connection drops after the scan, the server may already have completed the handover.
+  //reloading shows the real outcome, and scanning the same code again is safe.
+  async function completeHandover(requestId: string, code: string) {
+    try {
+      const result = await completeHandoverRow(code);
+      await refresh(true);
+      playSuccess();
+      return { result };
+    } catch (error) {
+      if (isConnectionError(error)) {
+        const fresh = await refresh(true);
+        const request = fresh?.requests.find((item) => item.id === requestId);
+
+        if (request?.status === "completed") {
+          playSuccess();
+          return { result: { requestId, outcome: "completed" as const } };
+        }
+
+        playError();
+        return {
+          error: "The connection dropped before we could confirm the handover. Check your internet and scan again. Scanning twice is safe.",
+        };
+      }
+
+      playError();
+      refresh(true);
+      return { error: getErrorMessage(error) };
+    }
+  }
+
   return (
     <AppContext.Provider
       value={{
@@ -264,6 +416,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
         updateListing,
         deleteListing,
         updateListingStatus,
+        sendRequest,
+        acceptRequest,
+        rejectRequest,
+        withdrawRequest,
+        cancelRequest,
+        proposeMeetup,
+        confirmMeetup,
+        cancelMeetup,
+        createHandoverCode,
+        completeHandover,
         pendingDraft,
         setPendingDraft,
       }}
