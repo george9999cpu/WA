@@ -19,12 +19,18 @@ export default function SignUpScreen() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
+  //each hook gets its own line so every render calls the same hooks in the same order
+  const nameRef = useRef<TextInput>(null);
+  const locationRef = useRef<TextInput>(null);
+  const emailRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInput>(null);
+  const confirmRef = useRef<TextInput>(null);
   const refs = {
-    name: useRef<TextInput>(null),
-    location: useRef<TextInput>(null),
-    email: useRef<TextInput>(null),
-    password: useRef<TextInput>(null),
-    confirm: useRef<TextInput>(null),
+    name: nameRef,
+    location: locationRef,
+    email: emailRef,
+    password: passwordRef,
+    confirm: confirmRef,
   };
 
   function change(field: AuthField, text: string) {

@@ -5,6 +5,7 @@ import { FlatList, Pressable, Text, View } from "react-native";
 import { useSwapMatches } from "@/features/matching/use-swap-matches";
 import { useApp } from "@/state/app-context";
 import { useAuth } from "@/state/auth-context";
+import { AccountSwitcher } from "./account-switcher";
 import { Avatar } from "./avatar";
 import { CompletedListingCard } from "./completed-listing-card";
 import { OutlineButton } from "./outline-button";
@@ -104,6 +105,8 @@ export default function ProfileScreen() {
               label="Edit profile"
               onPress={() => router.push("/edit-profile")}
             />
+
+            <AccountSwitcher />
 
             <OutlineButton label="Sign out" onPress={handleSignOut} />
 

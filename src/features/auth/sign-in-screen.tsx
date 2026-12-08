@@ -5,6 +5,7 @@ import { ScrollView, Text, TextInput, View } from "react-native";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/state/auth-context";
 import { validateSignIn } from "./auth-validation";
+import { DemoAccountButtons } from "./demo-account-buttons";
 
 export default function SignInScreen() {
   const { signIn } = useAuth();
@@ -12,6 +13,7 @@ export default function SignInScreen() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [demoEmail, setDemoEmail] = useState("");
   const emailRef = useRef<TextInput>(null);
   const passwordRef = useRef<TextInput>(null);
 
@@ -30,6 +32,14 @@ export default function SignInScreen() {
     setBusy(false);
 
     //on success the layout switches to the app by itself
+    if (message) setError(message);
+  }
+
+  async function pickDemoAccount(demoAddress: string, demoPassword: string) {
+    setDemoEmail(demoAddress);
+    setError("");
+    const message = await signIn(demoAddress, demoPassword);
+    setDemoEmail("");
     if (message) setError(message);
   }
 
@@ -88,6 +98,8 @@ export default function SignInScreen() {
         disabled={busy}
         onPress={submit}
       />
+
+      <DemoAccountButtons busyEmail={demoEmail} onPick={pickDemoAccount} />
 
       <View className="flex-row justify-center gap-1">
         <Text>New to Wear Again?</Text>
