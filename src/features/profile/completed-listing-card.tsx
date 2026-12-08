@@ -17,7 +17,7 @@ export function CompletedListingCard({ listing }: { listing: Listing }) {
         className="mb-4 flex-row gap-3 rounded-2xl bg-white p-3 active:opacity-70"
       >
         <Image
-          source={listing.photo}
+          source={{ uri: listing.photoUrl }}
           accessibilityLabel={listing.title}
           resizeMode="cover"
           style={{ width: 88, height: 88 }}

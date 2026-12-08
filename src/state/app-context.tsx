@@ -1,366 +1,486 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
-
 import {
-  sampleListings,
-  type Listing,
-  type ListingStatus,
-  type NewListing,
-} from "../data/listings";
-import type { ClothingRequest } from "../data/requests";
-import { sampleUsers, type User } from "../data/users";
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { AppState as PhoneAppState } from "react-native";
 
-type AppState = {
+import type { Area, MeetingPoint } from "@/data/areas";
+import type { Listing, ListingStatus, NewListing } from "@/data/listings";
+import type { Meetup } from "@/data/meetups";
+import type { ClothingRequest } from "@/data/requests";
+import type { User } from "@/data/users";
+import type { NewWish, SwapWant, Wish } from "@/data/wishes";
+import {
+  canChangeStatus,
+  canEditListing,
+} from "@/features/listings/listing-rules";
+import {
+  deleteListingRow,
+  fetchListings,
+  insertListing,
+  setListingStatus,
+  updateListingRow,
+} from "@/features/listings/listings-api";
+import {
+  cancelMeetupRow,
+  completeHandoverRow,
+  confirmMeetupRow,
+  createHandoverCodeRow,
+  fetchAreas,
+  fetchMeetingPoints,
+  fetchMeetups,
+  proposeMeetupRow,
+  type HandoverCode,
+  type HandoverResult,
+} from "@/features/pickup/pickup-api";
+import { validateMeetupTime } from "@/features/pickup/pickup-rules";
+import { fetchProfiles, updateProfileRow } from "@/features/profile/profile-api";
+import {
+  canAcceptRequest,
+  checkCanSendRequest,
+} from "@/features/requests/request-rules";
+import {
+  acceptRequestRow,
+  cancelRequestRow,
+  fetchRequests,
+  insertRequest,
+  rejectRequestRow,
+  withdrawRequestRow,
+} from "@/features/requests/requests-api";
+import type { ListingDraft } from "@/features/scan/draft-rules";
+import {
+  deleteWishRow,
+  fetchSwapWants,
+  fetchWishes,
+  insertWish,
+  updateWishRow,
+} from "@/features/wishlist/wishes-api";
+import { getErrorMessage, isConnectionError } from "@/lib/errors";
+import { playError, playSuccess } from "@/lib/feedback";
+import { uploadPhoto, type PhotoChoice } from "@/lib/photos";
+import { supabase } from "@/lib/supabase";
+import { useAuth } from "./auth-context";
+
+type AppData = {
   users: User[];
-  currentUserId: string;
   listings: Listing[];
   requests: ClothingRequest[];
+  areas: Area[];
+  meetingPoints: MeetingPoint[];
+  meetups: Meetup[];
+  wishes: Wish[];
+  swapWants: SwapWant[];
 };
+
+type AppState = AppData & {
+  currentUserId: string;
+  loading: boolean;
+  loadError: string;
+};
+
+type ProfileInput = Pick<User, "name" | "location" | "bio"> & {
+  photo: PhotoChoice | null;
+};
+
+//every action returns an error message, or null when it worked
+type ActionResult = Promise<string | null>;
 
 type AppContextValue = {
   state: AppState;
-  switchUser: (userId: string) => void;
-  updateProfile: (input: Pick<User, "name" | "location" | "bio">) => void;
-  addListing: (input: NewListing) => boolean;
-  updateListing: (listingId: string, input: NewListing) => boolean;
-  deleteListing: (listingId: string) => boolean;
-  updateListingStatus: (listingId: string, status: ListingStatus) => boolean;
-  sendRequest: (listingId: string, offerDescription: string) => void;
-  acceptRequest: (requestId: string) => void;
-  rejectRequest: (requestId: string) => void;
+  refresh: (quiet?: boolean) => Promise<AppData | null>;
+  updateProfile: (input: ProfileInput) => ActionResult;
+  addListing: (input: NewListing) => ActionResult;
+  updateListing: (listingId: string, input: NewListing) => ActionResult;
+  deleteListing: (listingId: string) => ActionResult;
+  updateListingStatus: (listingId: string, status: ListingStatus) => ActionResult;
+  sendRequest: (listingId: string, offerDescription: string, offeredListingId?: string) => ActionResult;
+  proposeSwap: (myListingId: string, theirListingId: string) => ActionResult;
+  acceptRequest: (requestId: string) => ActionResult;
+  rejectRequest: (requestId: string) => ActionResult;
+  withdrawRequest: (requestId: string) => ActionResult;
+  cancelRequest: (requestId: string, reason: string) => ActionResult;
+  proposeMeetup: (requestId: string, meetingPointId: string, meetAt: Date, note: string) => ActionResult;
+  confirmMeetup: (meetupId: string) => ActionResult;
+  cancelMeetup: (meetupId: string) => ActionResult;
+  createHandoverCode: (requestId: string) => Promise<{ code?: HandoverCode; error?: string }>;
+  completeHandover: (requestId: string, code: string) => Promise<{ result?: HandoverResult; error?: string }>;
+  addWish: (wish: NewWish) => ActionResult;
+  updateWish: (wishId: string, wish: NewWish) => ActionResult;
+  deleteWish: (wishId: string) => ActionResult;
+  //a scanned listing waiting for the create listing form
+  pendingDraft: ListingDraft | null;
+  setPendingDraft: (draft: ListingDraft | null) => void;
 };
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-function isValidListing(input: NewListing) {
-  if (
-    !input.title.trim() ||
-    !input.description.trim() ||
-    !input.size.trim() ||
-    !input.category.trim() ||
-    !input.condition.trim() ||
-    !input.photo
-  ) {
-    return false;
-  }
+const emptyData: AppData = {
+  users: [],
+  listings: [],
+  requests: [],
+  areas: [],
+  meetingPoints: [],
+  meetups: [],
+  wishes: [],
+  swapWants: [],
+};
 
-  if (
-    input.type === "Sale" &&
-    (!Number.isFinite(input.price) || (input.price ?? 0) <= 0)
-  ) {
-    return false;
-  }
+async function loadEverything(): Promise<AppData> {
+  const [users, listings, requests, areas, meetingPoints, meetups, wishes, swapWants] =
+    await Promise.all([
+      fetchProfiles(),
+      fetchListings(),
+      fetchRequests(),
+      fetchAreas(),
+      fetchMeetingPoints(),
+      fetchMeetups(),
+      fetchWishes(),
+      fetchSwapWants(),
+    ]);
 
-  return true;
-}
-
-// Owners may reserve an available listing, release a reserved one, or
-// complete a reserved one. Completed listings stay completed.
-function canChangeStatus(from: ListingStatus, to: ListingStatus) {
-  if (from === "available") return to === "reserved";
-  if (from === "reserved") return to === "available" || to === "completed";
-  return false;
-}
-
-function canEditListing(state: AppState, listingId: string, input: NewListing) {
-  const listing = state.listings.find((item) => item.id === listingId);
-
-  if (
-    !listing ||
-    listing.ownerId !== state.currentUserId ||
-    listing.status === "completed"
-  ) {
-    return false;
-  }
-
-  const hasRequests = state.requests.some(
-    (request) => request.listingId === listingId,
-  );
-
-  // Requests copy the listing type, so it is locked once requests exist.
-  return !(hasRequests && input.type !== listing.type);
-}
-
-function canDeleteListing(state: AppState, listingId: string) {
-  return state.listings.some(
-    (item) => item.id === listingId && item.ownerId === state.currentUserId,
-  );
-}
-
-function canUpdateStatus(
-  state: AppState,
-  listingId: string,
-  status: ListingStatus,
-) {
-  const listing = state.listings.find((item) => item.id === listingId);
-
-  return (
-    !!listing &&
-    listing.ownerId === state.currentUserId &&
-    canChangeStatus(listing.status, status)
-  );
+  return { users, listings, requests, areas, meetingPoints, meetups, wishes, swapWants };
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<AppState>({
-    users: sampleUsers,
-    currentUserId: "omar",
-    listings: sampleListings,
-    requests: [],
-  });
+  const { session } = useAuth();
+  const currentUserId = session?.user.id ?? "";
 
-  function switchUser(userId: string) {
-    setState((current) => {
-      if (!current.users.some((user) => user.id === userId)) {
-        return current;
+  const [data, setData] = useState<AppData>(emptyData);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [pendingDraft, setPendingDraft] = useState<ListingDraft | null>(null);
+
+  //one handover changes several rows at once; these refs turn the burst of realtime events into one reload
+  const reloading = useRef<Promise<AppData | null> | null>(null);
+  const reloadAgain = useRef(false);
+
+  const state: AppState = { ...data, currentUserId, loading, loadError };
+
+  //quiet reloads skip the pull to refresh spinner
+  async function refresh(quiet = false): Promise<AppData | null> {
+    if (!currentUserId) return null;
+
+    if (reloading.current) {
+      reloadAgain.current = true;
+      return reloading.current;
+    }
+
+    if (!quiet) setLoading(true);
+
+    const run = (async () => {
+      try {
+        let fresh = await loadEverything();
+
+        while (reloadAgain.current) {
+          reloadAgain.current = false;
+          fresh = await loadEverything();
+        }
+
+        setData(fresh);
+        setLoadError("");
+        return fresh;
+      } catch (error) {
+        setLoadError(getErrorMessage(error));
+        return null;
+      } finally {
+        setLoading(false);
+        reloading.current = null;
       }
+    })();
 
-      return { ...current, currentUserId: userId };
-    });
+    reloading.current = run;
+    return run;
   }
 
-  function updateProfile(input: Pick<User, "name" | "location" | "bio">) {
-    const name = input.name.trim();
-    const location = input.location.trim();
-    const bio = input.bio.trim();
-
-    if (!name || !location) {
+  //load the data after sign in and clear it after sign out
+  useEffect(() => {
+    if (!currentUserId) {
+      setData(emptyData);
+      setPendingDraft(null);
       return;
     }
 
-    setState((current) => ({
-      ...current,
-      users: current.users.map((user) =>
-        user.id === current.currentUserId
-          ? { ...user, name, location, bio }
-          : user,
-      ),
-    }));
+    refresh();
+
+    //realtime: another phone changed a listing, request, meetup or wish
+    const channel = supabase
+      .channel("wear-again-changes")
+      .on("postgres_changes", { event: "*", schema: "public", table: "listings" }, () => refresh(true))
+      .on("postgres_changes", { event: "*", schema: "public", table: "requests" }, () => refresh(true))
+      .on("postgres_changes", { event: "*", schema: "public", table: "meetups" }, () => refresh(true))
+      .on("postgres_changes", { event: "*", schema: "public", table: "wishes" }, () => refresh(true))
+      .subscribe();
+
+    //coming back to the app after the connection dropped: show what actually happened meanwhile
+    const appStateListener = PhoneAppState.addEventListener("change", (phoneState) => {
+      if (phoneState === "active") refresh(true);
+    });
+
+    return () => {
+      supabase.removeChannel(channel);
+      appStateListener.remove();
+    };
+  }, [currentUserId]);
+
+  //runs one change, reloads the data and gives haptic feedback either way
+  async function runAction(change: () => Promise<void>) {
+    try {
+      await change();
+      await refresh(true);
+      playSuccess();
+      return null;
+    } catch (error) {
+      playError();
+      //the database may have moved on, so show its real state next to the message
+      refresh(true);
+      return getErrorMessage(error);
+    }
   }
 
-  function addListing(input: NewListing) {
-    if (!isValidListing(input)) {
-      return false;
+  function findListing(listingId: string | undefined) {
+    return state.listings.find((item) => item.id === listingId);
+  }
+
+  function findRequest(requestId: string) {
+    return state.requests.find((item) => item.id === requestId);
+  }
+
+  async function updateProfile(input: ProfileInput) {
+    if (!input.name.trim() || !input.location.trim()) {
+      return "Name and location are required.";
     }
 
-    const id = String(Date.now());
+    const user = state.users.find((item) => item.id === currentUserId);
 
-    setState((current) => {
-      const listing: Listing = {
-        ...input,
-        title: input.title.trim(),
-        description: input.description.trim(),
-        price: input.type === "Sale" ? input.price : undefined,
-        id,
-        ownerId: current.currentUserId,
-        status: "available",
-      };
+    return runAction(async () => {
+      const avatarUrl = input.photo
+        ? await uploadPhoto(currentUserId, input.photo, "avatar")
+        : (user?.avatarUrl ?? null);
 
-      return {
-        ...current,
-        listings: [listing, ...current.listings],
-      };
+      await updateProfileRow(currentUserId, { ...input, avatarUrl });
     });
-
-    return true;
   }
 
-  function updateListing(listingId: string, input: NewListing) {
-    if (!isValidListing(input) || !canEditListing(state, listingId, input)) {
-      return false;
+  async function addListing(input: NewListing) {
+    return runAction(async () => {
+      const photoUrl = await uploadPhoto(currentUserId, input.photo, "listing");
+      await insertListing(input, photoUrl);
+    });
+  }
+
+  async function updateListing(listingId: string, input: NewListing) {
+    const listing = findListing(listingId);
+
+    if (!listing || !canEditListing(listing, currentUserId, state.requests, input)) {
+      return "This listing can no longer be edited.";
     }
 
-    setState((current) => {
-      if (!canEditListing(current, listingId, input)) {
-        return current;
-      }
-
-      return {
-        ...current,
-        listings: current.listings.map((listing) =>
-          listing.id === listingId
-            ? {
-                ...listing,
-                ...input,
-                title: input.title.trim(),
-                description: input.description.trim(),
-                price: input.type === "Sale" ? input.price : undefined,
-              }
-            : listing,
-        ),
-      };
+    return runAction(async () => {
+      const photoUrl = await uploadPhoto(currentUserId, input.photo, "listing");
+      await updateListingRow(listingId, input, photoUrl);
     });
-
-    return true;
   }
 
-  function deleteListing(listingId: string) {
-    if (!canDeleteListing(state, listingId)) {
-      return false;
+  async function deleteListing(listingId: string) {
+    const listing = findListing(listingId);
+
+    if (!listing || listing.ownerId !== currentUserId) {
+      return "You can only delete your own listings.";
     }
 
-    setState((current) => {
-      if (!canDeleteListing(current, listingId)) {
-        return current;
-      }
-
-      // Requests for a deleted listing are removed with it.
-      return {
-        ...current,
-        listings: current.listings.filter(
-          (listing) => listing.id !== listingId,
-        ),
-        requests: current.requests.filter(
-          (request) => request.listingId !== listingId,
-        ),
-      };
-    });
-
-    return true;
-  }
-
-  function updateListingStatus(listingId: string, status: ListingStatus) {
-    if (!canUpdateStatus(state, listingId, status)) {
-      return false;
+    if (listing.status === "reserved") {
+      return "A reserved listing cannot be deleted. Cancel its request or make it available first.";
     }
 
-    setState((current) => {
-      if (!canUpdateStatus(current, listingId, status)) {
-        return current;
-      }
-
-      return {
-        ...current,
-        listings: current.listings.map((listing) =>
-          listing.id === listingId ? { ...listing, status } : listing,
-        ),
-        // Releasing a reservation also reopens its accepted request.
-        requests:
-          status === "available"
-            ? current.requests.map((request) =>
-                request.listingId === listingId && request.status === "accepted"
-                  ? { ...request, status: "pending" }
-                  : request,
-              )
-            : current.requests,
-      };
-    });
-
-    return true;
+    //requests for the listing are deleted with it by the database
+    return runAction(() => deleteListingRow(listingId));
   }
 
-  function sendRequest(listingId: string, offerDescription: string) {
-    const id = String(Date.now());
+  async function updateListingStatus(listingId: string, status: ListingStatus) {
+    const listing = findListing(listingId);
 
-    setState((current) => {
-      const listing = current.listings.find((item) => item.id === listingId);
+    if (
+      !listing ||
+      listing.ownerId !== currentUserId ||
+      !canChangeStatus(listing.status, status)
+    ) {
+      return "This status change is not allowed.";
+    }
 
-      if (
-        !listing ||
-        listing.ownerId === current.currentUserId ||
-        listing.status !== "available"
-      ) {
-        return current;
-      }
-
-      if (listing.type === "Exchange" && !offerDescription.trim()) {
-        return current;
-      }
-
-      const existing = current.requests.some(
-        (request) =>
-          request.listingId === listingId &&
-          request.requesterId === current.currentUserId &&
-          request.status !== "rejected",
-      );
-
-      if (existing) return current;
-
-      const request: ClothingRequest = {
-        id,
-        listingId,
-        requesterId: current.currentUserId,
-        type: listing.type,
-        offerDescription:
-          listing.type === "Exchange" ? offerDescription.trim() : undefined,
-        status: "pending",
-      };
-
-      return {
-        ...current,
-        requests: [request, ...current.requests],
-      };
-    });
+    return runAction(() => setListingStatus(listingId, status));
   }
 
-  // Only the listing owner can accept, only while the request is pending and
-  // the listing is still available. The request and the listing change in the
-  // same state update. Competing requests are left untouched.
-  function acceptRequest(requestId: string) {
-    setState((current) => {
-      const request = current.requests.find((item) => item.id === requestId);
+  async function sendRequest(listingId: string, offerDescription: string, offeredListingId?: string) {
+    const listing = findListing(listingId);
+    if (!listing) return "This item no longer exists.";
 
-      if (!request || request.status !== "pending") return current;
+    const offered = offeredListingId ? findListing(offeredListingId) : undefined;
+    if (offeredListingId && !offered) return "The listing you offered no longer exists.";
 
-      const listing = current.listings.find(
-        (item) => item.id === request.listingId,
-      );
+    const problem = checkCanSendRequest(
+      listing,
+      currentUserId,
+      state.requests,
+      offerDescription,
+      offered,
+    );
+    if (problem) return problem;
 
-      if (
-        !listing ||
-        listing.ownerId !== current.currentUserId ||
-        listing.status !== "available"
-      ) {
-        return current;
-      }
-
-      return {
-        ...current,
-        requests: current.requests.map((item) =>
-          item.id === requestId ? { ...item, status: "accepted" } : item,
-        ),
-        listings: current.listings.map((item) =>
-          item.id === listing.id ? { ...item, status: "reserved" } : item,
-        ),
-      };
-    });
+    //the database checks availability again when the row is inserted
+    return runAction(() => insertRequest(listingId, listing.type, offerDescription, offeredListingId));
   }
 
-  function rejectRequest(requestId: string) {
-    setState((current) => {
-      const request = current.requests.find((item) => item.id === requestId);
+  //a swap request is a normal exchange request that names one of my own listings
+  async function proposeSwap(myListingId: string, theirListingId: string) {
+    const mine = findListing(myListingId);
+    if (!mine) return "Your listing no longer exists.";
 
-      if (!request || request.status !== "pending") return current;
+    return sendRequest(theirListingId, `Swap for my ${mine.title}`, myListingId);
+  }
 
-      const listing = current.listings.find(
-        (item) => item.id === request.listingId,
-      );
+  async function acceptRequest(requestId: string) {
+    const request = findRequest(requestId);
+    const listing = findListing(request?.listingId);
+    const offered = findListing(request?.offeredListingId);
 
-      if (!listing || listing.ownerId !== current.currentUserId) {
-        return current;
+    if (!request || !listing || !canAcceptRequest(request, listing, currentUserId, offered)) {
+      return "This request can no longer be accepted.";
+    }
+
+    //the database reserves every garment in the request in one transaction
+    return runAction(() => acceptRequestRow(requestId));
+  }
+
+  async function rejectRequest(requestId: string) {
+    const request = findRequest(requestId);
+    const listing = findListing(request?.listingId);
+
+    if (!request || !listing || listing.ownerId !== currentUserId || request.status !== "pending") {
+      return "This request can no longer be rejected.";
+    }
+
+    return runAction(() => rejectRequestRow(requestId));
+  }
+
+  async function withdrawRequest(requestId: string) {
+    const request = findRequest(requestId);
+
+    if (!request || request.requesterId !== currentUserId || request.status !== "pending") {
+      return "This request can no longer be withdrawn.";
+    }
+
+    return runAction(() => withdrawRequestRow(requestId));
+  }
+
+  async function cancelRequest(requestId: string, reason: string) {
+    const request = findRequest(requestId);
+
+    if (!request || request.status !== "accepted") {
+      return "Only an accepted request can be cancelled.";
+    }
+
+    return runAction(() => cancelRequestRow(requestId, reason));
+  }
+
+  async function proposeMeetup(requestId: string, meetingPointId: string, meetAt: Date, note: string) {
+    if (!meetingPointId) return "Choose a meeting point.";
+
+    const problem = validateMeetupTime(meetAt, new Date());
+    if (problem) return problem;
+
+    return runAction(() => proposeMeetupRow(requestId, meetingPointId, meetAt, note));
+  }
+
+  async function confirmMeetup(meetupId: string) {
+    return runAction(() => confirmMeetupRow(meetupId));
+  }
+
+  async function cancelMeetup(meetupId: string) {
+    return runAction(() => cancelMeetupRow(meetupId));
+  }
+
+  async function createHandoverCode(requestId: string) {
+    try {
+      const code = await createHandoverCodeRow(requestId);
+      return { code };
+    } catch (error) {
+      playError();
+      return { error: getErrorMessage(error) };
+    }
+  }
+
+  //if the connection drops after the scan, the server may already have completed the handover.
+  //reloading shows the real outcome, and scanning the same code again is safe.
+  async function completeHandover(requestId: string, code: string) {
+    try {
+      const result = await completeHandoverRow(code);
+      await refresh(true);
+      playSuccess();
+      return { result };
+    } catch (error) {
+      if (isConnectionError(error)) {
+        const fresh = await refresh(true);
+        const request = fresh?.requests.find((item) => item.id === requestId);
+
+        if (request?.status === "completed") {
+          playSuccess();
+          return { result: { requestId, outcome: "completed" as const } };
+        }
+
+        playError();
+        return {
+          error: "The connection dropped before we could confirm the handover. Check your internet and scan again. Scanning twice is safe.",
+        };
       }
 
-      return {
-        ...current,
-        requests: current.requests.map((item) =>
-          item.id === requestId ? { ...item, status: "rejected" } : item,
-        ),
-      };
-    });
+      playError();
+      refresh(true);
+      return { error: getErrorMessage(error) };
+    }
+  }
+
+  async function addWish(wish: NewWish) {
+    return runAction(() => insertWish(wish));
+  }
+
+  async function updateWish(wishId: string, wish: NewWish) {
+    return runAction(() => updateWishRow(wishId, wish));
+  }
+
+  async function deleteWish(wishId: string) {
+    return runAction(() => deleteWishRow(wishId));
   }
 
   return (
     <AppContext.Provider
       value={{
         state,
-        switchUser,
+        refresh,
         updateProfile,
         addListing,
-        sendRequest,
-        acceptRequest,
-        rejectRequest,
         updateListing,
         deleteListing,
         updateListingStatus,
+        sendRequest,
+        proposeSwap,
+        acceptRequest,
+        rejectRequest,
+        withdrawRequest,
+        cancelRequest,
+        proposeMeetup,
+        confirmMeetup,
+        cancelMeetup,
+        createHandoverCode,
+        completeHandover,
+        addWish,
+        updateWish,
+        deleteWish,
+        pendingDraft,
+        setPendingDraft,
       }}
     >
       {children}

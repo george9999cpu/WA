@@ -1,0 +1,11 @@
+appId: host.exp.exponent
+---
+- stopApp
+- openLink: ${APP_URL}
+#expo go shows a tip about the developer menu the first time
+- tapOn:
+    text: "Continue"
+    optional: true
+- extendedWaitUntil:
+    visible: "Wear Again"
+    timeout: 60000

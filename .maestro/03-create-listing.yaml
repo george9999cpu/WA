@@ -1,0 +1,54 @@
+appId: host.exp.exponent
+name: create a listing with a photo from the gallery
+---
+- runFlow: subflows/open-app.yaml
+- tapOn: "Create"
+#publishing an empty form shows the first problem
+- scrollUntilVisible:
+    element: "Publish listing"
+- tapOn: "Publish listing"
+- assertVisible: "Add a photo of the item."
+- takeScreenshot: .maestro/screenshots/03-validation
+#put a sample photo in the gallery, then pick it like a user would
+- addMedia:
+    - "../assets/images/listings/denim-jacket.jpg"
+- scrollUntilVisible:
+    element: "Choose from gallery"
+    direction: UP
+- tapOn: "Choose from gallery"
+- tapOn:
+    text: "Allow.*"
+    optional: true
+- tapOn:
+    id: "com.google.android.providers.media.module:id/icon_thumbnail"
+    index: 0
+#the crop screen of the image picker
+- tapOn:
+    text: "Crop|CROP|Done|DONE"
+    optional: true
+- tapOn:
+    id: "crop_image_menu_crop"
+    optional: true
+- assertVisible:
+    id: "listing-photo-preview"
+- tapOn:
+    id: "listing-title"
+- inputText: ${TITLE}
+- tapOn:
+    id: "listing-description"
+- inputText: "Classic denim jacket, worn a few times."
+- hideKeyboard
+- tapOn: "Size: L"
+- tapOn: "Category: Outerwear"
+- tapOn: "Condition: Good"
+- scrollUntilVisible:
+    element: "Listing type: Donation"
+- tapOn: "Listing type: Donation"
+- scrollUntilVisible:
+    element: "Publish listing"
+- tapOn: "Publish listing"
+- extendedWaitUntil:
+    visible: "Edit, delete or update the status of the clothes you listed."
+    timeout: 30000
+- assertVisible: ${TITLE}
+- takeScreenshot: .maestro/screenshots/03-my-listings

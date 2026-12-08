@@ -26,10 +26,15 @@ export default function EditListingScreen() {
     );
   }
 
-  if (listing.status === "completed") {
+  //reserved garments are frozen so both people keep agreeing on the same item
+  if (listing.status !== "available") {
     return (
       <View className="flex-1 bg-green-50 p-5">
-        <Text>Completed listings can no longer be edited.</Text>
+        <Text>
+          {listing.status === "completed"
+            ? "Completed listings can no longer be edited."
+            : "Reserved listings cannot be edited until the request is cancelled or completed."}
+        </Text>
       </View>
     );
   }
@@ -38,14 +43,14 @@ export default function EditListingScreen() {
     (request) => request.listingId === listing.id,
   );
 
-  function handleSave(input: NewListing) {
-    const saved = updateListing(id, input);
+  async function handleSave(input: NewListing) {
+    const message = await updateListing(id, input);
 
-    if (saved) {
+    if (!message) {
       router.back();
     }
 
-    return saved;
+    return message;
   }
 
   return (

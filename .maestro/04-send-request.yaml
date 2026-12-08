@@ -1,0 +1,29 @@
+appId: host.exp.exponent
+name: a second user finds the listing and sends a donation request
+---
+- runFlow: subflows/open-app.yaml
+- runFlow: subflows/sign-out-if-needed.yaml
+- runFlow:
+    file: subflows/sign-in.yaml
+    env:
+      EMAIL: ${EMAIL2}
+      PASSWORD: ${PASSWORD2}
+- tapOn: "Search & filters"
+- tapOn: "Search clothes"
+- inputText: ${TITLE}
+- hideKeyboard
+- tapOn:
+    text: "View ${TITLE}"
+    index: 0
+- extendedWaitUntil:
+    visible: "Styling ideas from YouTube"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "send-request"
+- tapOn:
+    id: "send-request"
+- extendedWaitUntil:
+    visible: "Request pending"
+    timeout: 15000
+- takeScreenshot: .maestro/screenshots/04-request-sent

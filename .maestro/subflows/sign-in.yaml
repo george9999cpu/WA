@@ -1,0 +1,13 @@
+appId: host.exp.exponent
+---
+- tapOn:
+    id: "sign-in-email"
+- inputText: ${EMAIL}
+- tapOn:
+    id: "sign-in-password"
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn: "Sign in"
+- extendedWaitUntil:
+    visible: "Find clothes to buy, exchange or receive as a donation."
+    timeout: 20000

@@ -1,7 +1,8 @@
-import { Text, View } from "react-native";
+import { Image, Text, View } from "react-native";
 
 type AvatarProps = {
   name: string;
+  photoUri?: string | null;
   size?: number;
 };
 
@@ -14,7 +15,19 @@ function getInitials(name: string): string {
   return (words[0].charAt(0) + words[1].charAt(0)).toUpperCase();
 }
 
-export function Avatar({ name, size = 88 }: AvatarProps) {
+export function Avatar({ name, photoUri, size = 88 }: AvatarProps) {
+  if (photoUri) {
+    return (
+      <Image
+        source={{ uri: photoUri }}
+        accessibilityLabel={`${name} profile picture`}
+        className="rounded-full border-4 border-green-200"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
+
+  //without a photo the avatar shows the user's initials
   return (
     <View
       accessibilityLabel={`${name} profile picture`}

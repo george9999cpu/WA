@@ -1,0 +1,12 @@
+appId: host.exp.exponent
+name: sign out returns to the sign in screen
+---
+- runFlow: subflows/open-app.yaml
+- tapOn: "Profile"
+- scrollUntilVisible:
+    element: "Sign out"
+- tapOn: "Sign out"
+- extendedWaitUntil:
+    visible: "Sign in to buy, exchange and donate clothes."
+    timeout: 15000
+- takeScreenshot: .maestro/screenshots/07-signed-out

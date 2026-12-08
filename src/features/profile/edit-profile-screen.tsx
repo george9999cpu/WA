@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { ScrollView, Text, TextInput, View } from "react-native";
 
 import { Button } from "@/components/ui/button";
+import { pickPhoto, type PhotoChoice } from "@/lib/photos";
 import { useApp } from "@/state/app-context";
 import { Avatar } from "./avatar";
 import { OutlineButton } from "./outline-button";
@@ -27,6 +28,7 @@ export default function EditProfileScreen() {
       initialName={user.name}
       initialLocation={user.location}
       initialBio={user.bio}
+      initialAvatarUrl={user.avatarUrl}
     />
   );
 }
@@ -35,22 +37,36 @@ type ProfileFormProps = {
   initialName: string;
   initialLocation: string;
   initialBio: string;
+  initialAvatarUrl: string | null;
 };
 
 function ProfileForm({
   initialName,
   initialLocation,
   initialBio,
+  initialAvatarUrl,
 }: ProfileFormProps) {
   const { updateProfile } = useApp();
   const [name, setName] = useState(initialName);
   const [location, setLocation] = useState(initialLocation);
   const [bio, setBio] = useState(initialBio);
+  const [photo, setPhoto] = useState<PhotoChoice | null>(null);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
   const nameRef = useRef<TextInput>(null);
   const locationRef = useRef<TextInput>(null);
 
-  function save() {
+  async function choosePhoto(source: "camera" | "library") {
+    const result = await pickPhoto(source);
+
+    if (result.error) setError(result.error);
+    if (result.photo) {
+      setPhoto(result.photo);
+      setError("");
+    }
+  }
+
+  async function save() {
     if (!name.trim()) {
       setError("Name is required.");
       nameRef.current?.focus();
@@ -63,8 +79,16 @@ function ProfileForm({
       return;
     }
 
-    updateProfile({ name, location, bio });
+    setSaving(true);
     setError("");
+    const message = await updateProfile({ name, location, bio, photo });
+    setSaving(false);
+
+    if (message) {
+      setError(message);
+      return;
+    }
+
     router.back();
   }
 
@@ -75,16 +99,25 @@ function ProfileForm({
       keyboardShouldPersistTaps="handled"
     >
       <View className="items-center gap-2 rounded-2xl bg-white p-5">
-        <Avatar name={name} size={96} />
-        <Text className="text-sm">
-          Your picture uses your initials. Photo upload is not available.
-        </Text>
+        <Avatar
+          name={name}
+          photoUri={photo?.uri ?? initialAvatarUrl}
+          size={96}
+        />
+        <View className="flex-row flex-wrap justify-center gap-2">
+          <OutlineButton label="Take photo" onPress={() => choosePhoto("camera")} />
+          <OutlineButton
+            label="Choose from gallery"
+            onPress={() => choosePhoto("library")}
+          />
+        </View>
       </View>
 
       <View className="gap-2">
         <Text className="font-semibold text-green-900">Name</Text>
         <TextInput
           ref={nameRef}
+          testID="profile-name"
           accessibilityLabel="Name"
           placeholder="Your name"
           value={name}
@@ -97,6 +130,7 @@ function ProfileForm({
         <Text className="font-semibold text-green-900">Location</Text>
         <TextInput
           ref={locationRef}
+          testID="profile-location"
           accessibilityLabel="Location"
           placeholder="City"
           value={location}
@@ -122,12 +156,16 @@ function ProfileForm({
       </View>
 
       {error ? (
-        <Text accessibilityRole="alert" className="text-red-700">
+        <Text testID="profile-error" accessibilityRole="alert" className="text-red-700">
           {error}
         </Text>
       ) : null}
 
-      <Button label="Save profile" onPress={save} />
+      <Button
+        label={saving ? "Saving…" : "Save profile"}
+        disabled={saving}
+        onPress={save}
+      />
       <OutlineButton label="Cancel" onPress={() => router.back()} />
     </ScrollView>
   );

@@ -1,0 +1,34 @@
+appId: host.exp.exponent
+name: edit the profile, with a required field left empty first
+---
+- runFlow: subflows/open-app.yaml
+- tapOn: "Profile"
+- tapOn: "Edit profile"
+- tapOn:
+    id: "profile-location"
+- eraseText: 40
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Save profile"
+- tapOn: "Save profile"
+- assertVisible: "Location is required."
+- tapOn:
+    id: "profile-location"
+- inputText: "Alexandria"
+- hideKeyboard
+- tapOn: "Save profile"
+- extendedWaitUntil:
+    visible: ".*Alexandria"
+    timeout: 15000
+- takeScreenshot: .maestro/screenshots/06-profile
+#put the city back for the next run
+- tapOn: "Edit profile"
+- tapOn:
+    id: "profile-location"
+- eraseText: 40
+- inputText: "Cairo"
+- hideKeyboard
+- tapOn: "Save profile"
+- extendedWaitUntil:
+    visible: ".*Cairo"
+    timeout: 15000
